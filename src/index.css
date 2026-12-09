@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #050608;
+    font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
+@keyframes subtleFlicker {
+  0%, 100% { opacity: 1; }
+  48% { opacity: 0.96; }
+  50% { opacity: 0.84; }
+  52% { opacity: 0.98; }
+  86% { opacity: 0.91; }
+}
+
+.horror-flicker {
+  animation: subtleFlicker 6s infinite;
+}

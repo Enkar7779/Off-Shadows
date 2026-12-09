@@ -1,0 +1,6 @@
+{
+  "name": "سایه‌های خاموش",
+  "description": "بازی ماجراجویی معمایی و ترسناک دو بعدی در عمارتی متروکه و نفرین‌شده",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
