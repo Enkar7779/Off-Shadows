@@ -8,10 +8,14 @@ const INITIAL_HUD: HudSnapshot = {
   pausedModal: null,
   cutsceneElapsed: 0,
   cutsceneFadingOut: false,
+  endingCutsceneElapsed: 0,
+  endingCutsceneFadingOut: false,
   roomId: 'foyer',
   floorLabel: 'طبقه همکف',
   roomTitle: 'سرسرای ورودی',
   roomSubtitle: 'قلب متروکه عمارت',
+  playerHealth: 100,
+  maxHealth: 100,
   threat: 'safe',
   heartbeatBpm: 60,
   flashlightOn: true,
@@ -27,17 +31,29 @@ const INITIAL_HUD: HudSnapshot = {
     powerRestored: false,
     altarsLit: [false, false, false],
     discoveredCodeDigits: [],
+    musicBoxWound: false,
+    bellHasClapper: false,
+    bellHasRope: false,
+    bellRung: false,
+    runesPlaced: [false, false, false],
+    catacombDoorUnlocked: false,
   },
   visitedRooms: [],
   hasSavedGame: false,
   deaths: 0,
   elapsedSeconds: 0,
   notesRead: 0,
+  totalNotes: 30,
   muted: false,
   spriteReady: false,
   spriteError: false,
+  assetsReady: false,
+  assetsLoaded: 0,
+  assetsTotal: 15,
+  assetsError: false,
   toastMessage: null,
   deathReason: '',
+  isRevivingAd: false,
 };
 
 export default function App() {
@@ -112,8 +128,13 @@ export default function App() {
         hud={hud}
         onStartNewGame={() => engineRef.current?.startNewGame()}
         onSkipCutscene={() => engineRef.current?.skipCutscene()}
+        onSkipEndingCutscene={() => engineRef.current?.skipEndingCutscene()}
         onContinueGame={() => engineRef.current?.continueSavedGame()}
         onRetryRoom={() => engineRef.current?.retryCurrentRoom()}
+        onWatchAdRevive={() => {
+          void engineRef.current?.attemptAdRevive();
+        }}
+        onReturnToMenu={() => engineRef.current?.returnToMenu()}
         onAdvanceDialogue={() => engineRef.current?.advanceDialogue()}
         onJoystickMove={(moveX, crouch) => engineRef.current?.setJoystickMove(moveX, crouch)}
         onJump={() => engineRef.current?.triggerJump()}
@@ -124,6 +145,10 @@ export default function App() {
         onSubmitSafeCode={(code) => engineRef.current?.submitSafeCode(code) ?? false}
         onUnscrewFuseBox={() => engineRef.current?.unscrewFuseBox() ?? false}
         onInsertFuse={() => engineRef.current?.insertFuse() ?? false}
+        onAttachBellClapper={() => engineRef.current?.attachBellClapper() ?? false}
+        onAttachBellRope={() => engineRef.current?.attachBellRope() ?? false}
+        onRingChapelBell={() => engineRef.current?.ringChapelBell() ?? false}
+        onPlaceBloodRune={(slotIndex) => engineRef.current?.placeBloodRune(slotIndex) ?? false}
         onCloseModal={() => engineRef.current?.closePuzzleModal()}
       />
     </main>

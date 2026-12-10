@@ -15,11 +15,11 @@ interface PoseRegion {
 
 export class Player {
   public x = 140;
-  public y = 380;
+  public y = 346;
   public vx = 0;
   public vy = 0;
-  public width = 63;
-  public height = 98;
+  public width = 109;
+  public height = 164;
   public facing: 1 | -1 = 1;
   public grounded = false;
   public state: PlayerState = PlayerState.IDLE;
@@ -41,11 +41,15 @@ export class Player {
   private interactTimer = 0;
   private jumpBufferTimer = 0;
   private coyoteTimer = 0;
+  private squashTimer = 0;
+  private squashDuration = 0.14;
+  private squashFromX = 1;
+  private squashFromY = 1;
 
-  private readonly moveSpeed = 245;
-  private readonly crouchSpeed = 125;
+  private readonly moveSpeed = 260;
+  private readonly crouchSpeed = 135;
   private readonly gravity = 1450;
-  private readonly jumpVelocity = -645;
+  private readonly jumpVelocity = -685;
 
   constructor(onLoadState?: (ready: boolean, error: boolean) => void) {
     this.sprite = new Image();
@@ -205,6 +209,16 @@ export class Player {
     this.isHidingInside = false;
     this.coyoteTimer = 0;
     this.jumpBufferTimer = 0;
+    this.squashTimer = 0;
+    this.squashFromX = 1;
+    this.squashFromY = 1;
+  }
+
+  private triggerSquash(scaleX: number, scaleY: number, duration: number): void {
+    this.squashFromX = scaleX;
+    this.squashFromY = scaleY;
+    this.squashDuration = duration;
+    this.squashTimer = duration;
   }
 
   public toggleHidingSpot(centerX: number): boolean {
@@ -241,6 +255,9 @@ export class Player {
     if (this.interactTimer > 0) {
       this.interactTimer = Math.max(0, this.interactTimer - dt);
     }
+    if (this.squashTimer > 0) {
+      this.squashTimer = Math.max(0, this.squashTimer - dt);
+    }
 
     if (this.isHidingInside) {
       this.vx = 0;
@@ -251,6 +268,8 @@ export class Player {
       this.animTimer = 0;
       return;
     }
+
+    const wasGrounded = this.grounded;
 
     // Horizontal movement
     const deadzone = 0.14;
@@ -285,6 +304,7 @@ export class Player {
       this.grounded = false;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
+      this.triggerSquash(1.1, 0.9, 0.08);
       onJump?.();
     }
 
@@ -292,35 +312,38 @@ export class Player {
     this.vy += this.gravity * dt;
     if (this.vy > 920) this.vy = 920;
 
+    const hitbox = this.getHitbox();
+    const hbInsetX = hitbox.x - this.x;
+
     // Horizontal step + Crate pushing + Crate side collision
     this.x += this.vx * dt;
-    if (this.x < 18) {
-      this.x = 18;
+    if (this.x + hbInsetX < 18) {
+      this.x = 18 - hbInsetX;
       this.vx = 0;
     }
-    if (this.x + this.width > levelWidth - 18) {
-      this.x = levelWidth - 18 - this.width;
+    if (this.x + this.width - hbInsetX > levelWidth - 18) {
+      this.x = levelWidth - 18 - (this.width - hbInsetX);
       this.vx = 0;
     }
 
     for (const crate of crates) {
       if (this.intersectsRect(crate.x, crate.y, crate.width, crate.height)) {
-        if (this.y + this.height > crate.y + 14) {
-          const playerCenter = this.x + this.width / 2;
+        if (this.y + this.height > crate.y + 16) {
+          const playerCenter = this.getFootCenterX();
           const crateCenter = crate.x + crate.width / 2;
           if (playerCenter < crateCenter) {
-            const overlap = this.x + this.width - crate.x;
+            const overlap = this.x + this.width - hbInsetX - crate.x;
             const pushed = Math.min(overlap, Math.max(0, crate.maxX - crate.x));
             crate.x += pushed;
-            this.x = crate.x - this.width;
+            this.x = crate.x - (this.width - hbInsetX);
             if (Math.abs(this.vx) > 20) {
               this.interactTimer = Math.max(this.interactTimer, 0.12);
             }
           } else {
-            const overlap = crate.x + crate.width - this.x;
+            const overlap = crate.x + crate.width - (this.x + hbInsetX);
             const pushed = Math.min(overlap, Math.max(0, crate.x - crate.minX));
             crate.x -= pushed;
-            this.x = crate.x + crate.width;
+            this.x = crate.x + crate.width - hbInsetX;
             if (Math.abs(this.vx) > 20) {
               this.interactTimer = Math.max(this.interactTimer, 0.12);
             }
@@ -331,6 +354,7 @@ export class Player {
 
     // Vertical step + platform & crate landing
     const prevBottom = this.y + this.height;
+    const impactVy = this.vy;
     this.y += this.vy * dt;
     this.grounded = false;
 
@@ -339,9 +363,10 @@ export class Player {
       ...crates.map((c) => ({ x: c.x, y: c.y, width: c.width, height: c.height })),
     ];
 
+    const curHb = this.getHitbox();
     for (const solid of allSolids) {
       const horizOverlap =
-        this.x + this.width - 6 > solid.x && this.x + 6 < solid.x + solid.width;
+        curHb.x + curHb.width - 4 > solid.x && curHb.x + 4 < solid.x + solid.width;
       if (!horizOverlap) continue;
 
       if (
@@ -355,8 +380,14 @@ export class Player {
       }
     }
 
+    // Landing squash feedback
+    if (!wasGrounded && this.grounded && impactVy > 110) {
+      const impactIntensity = Math.min(1.4, Math.max(0.75, impactVy / 650));
+      this.triggerSquash(1 + 0.1 * impactIntensity, 1 - 0.1 * impactIntensity, 0.15);
+    }
+
     // Check hiding behind pillars
-    const playerCenterX = this.x + this.width / 2;
+    const playerCenterX = this.getFootCenterX();
     const playerBottom = this.y + this.height;
     this.isHiding = pillars.some(
       (pillar) =>
@@ -398,19 +429,36 @@ export class Player {
     }
   }
 
+  public getFootCenterX(): number {
+    return this.x + this.width * 0.5;
+  }
+
+  public getHitbox(): { x: number; y: number; width: number; height: number } {
+    const insetX = Math.round(this.width * 0.22);
+    const insetTop = Math.round(this.height * 0.05);
+    return {
+      x: this.x + insetX,
+      y: this.y + insetTop,
+      width: Math.max(24, this.width - insetX * 2),
+      height: Math.max(40, this.height - insetTop),
+    };
+  }
+
   private intersectsRect(rx: number, ry: number, rw: number, rh: number): boolean {
+    const hb = this.getHitbox();
     return (
-      this.x < rx + rw &&
-      this.x + this.width > rx &&
-      this.y < ry + rh &&
-      this.y + this.height > ry
+      hb.x < rx + rw &&
+      hb.x + hb.width > rx &&
+      hb.y < ry + rh &&
+      hb.y + hb.height > ry
     );
   }
 
   public getCenter(): { x: number; y: number } {
+    const hb = this.getHitbox();
     return {
-      x: this.x + this.width / 2,
-      y: this.y + this.height * 0.45,
+      x: hb.x + hb.width / 2,
+      y: hb.y + hb.height * 0.45,
     };
   }
 
@@ -427,6 +475,24 @@ export class Player {
     const dx = Math.floor(this.x);
     const dy = Math.floor(this.y);
 
+    // Squash & stretch + velocity tilt for lively jump takeoff, airtime, and landing
+    let scaleX = 1;
+    let scaleY = 1;
+    let airTilt = 0;
+
+    if (this.squashTimer > 0 && this.squashDuration > 0) {
+      const t = this.squashTimer / this.squashDuration;
+      const eased = t * t;
+      scaleX = 1 + (this.squashFromX - 1) * eased;
+      scaleY = 1 + (this.squashFromY - 1) * eased;
+    } else if (!this.grounded) {
+      const speedRatio = Math.min(1, Math.abs(this.vy) / 520);
+      scaleX = 1 - 0.1 * speedRatio; // Stretches to 0.9
+      scaleY = 1 + 0.1 * speedRatio; // Stretches to 1.1
+      const rawTilt = (this.vy / 60) * 0.012 * this.facing;
+      airTilt = Math.max(-0.16, Math.min(0.16, rawTilt));
+    }
+
     ctx.save();
     ctx.imageSmoothingEnabled = false;
 
@@ -436,18 +502,15 @@ export class Player {
       ctx.globalAlpha = 0.56;
     }
 
-    const facingLeft = this.facing === -1;
-    if (facingLeft) {
-      ctx.save();
-      // Translate to the right edge of the player, then flip
-      ctx.translate(dx + this.width, dy);
-      ctx.scale(-1, 1);
-      // Draw at 0,0 because we already translated
-      ctx.drawImage(sheet, sx, sy, sw, sh, 0, 0, this.width, this.height);
-      ctx.restore();
-    } else {
-      ctx.drawImage(sheet, sx, sy, sw, sh, dx, dy, this.width, this.height);
+    // Anchor transforms at bottom-center of feet so squash/stretch stays grounded
+    const pivotX = dx + this.width * 0.5;
+    const pivotY = dy + this.height;
+    ctx.translate(pivotX, pivotY);
+    if (airTilt !== 0) {
+      ctx.rotate(airTilt);
     }
+    ctx.scale(this.facing * scaleX, scaleY);
+    ctx.drawImage(sheet, sx, sy, sw, sh, -this.width * 0.5, -this.height, this.width, this.height);
 
     ctx.restore();
   }

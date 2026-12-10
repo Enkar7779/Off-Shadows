@@ -1,16 +1,21 @@
 import React, { useRef, useState } from 'react';
 import {
   ArrowUp,
+  Bell,
   Compass,
   Eye,
   EyeOff,
   Flame,
   Flashlight,
   Hand,
+  Heart,
   HeartPulse,
   KeyRound,
+  Music,
   RotateCcw,
+  Shield,
   ShieldAlert,
+  Sparkles,
   Volume2,
   VolumeX,
   Wrench,
@@ -18,13 +23,17 @@ import {
 } from 'lucide-react';
 import { GamePhase, HudSnapshot, InventoryItemId, RoomMapNode } from '../game/types';
 import { CutsceneOverlay } from './CutsceneOverlay';
+import { EndingCutsceneOverlay } from './EndingCutsceneOverlay';
 
 interface GameUIProps {
   hud: HudSnapshot;
   onStartNewGame: () => void;
   onSkipCutscene: () => void;
+  onSkipEndingCutscene: () => void;
   onContinueGame: () => void;
   onRetryRoom: () => void;
+  onWatchAdRevive: () => void;
+  onReturnToMenu: () => void;
   onAdvanceDialogue: () => void;
   onJoystickMove: (moveX: number, crouch: boolean) => void;
   onJump: () => void;
@@ -35,6 +44,10 @@ interface GameUIProps {
   onSubmitSafeCode: (code: string) => boolean;
   onUnscrewFuseBox: () => boolean;
   onInsertFuse: () => boolean;
+  onAttachBellClapper: () => boolean;
+  onAttachBellRope: () => boolean;
+  onRingChapelBell: () => boolean;
+  onPlaceBloodRune: (slotIndex: 0 | 1 | 2) => boolean;
   onCloseModal: () => void;
 }
 
@@ -48,6 +61,9 @@ function renderItemIcon(id: InventoryItemId) {
   switch (id) {
     case 'basement_key':
     case 'balcony_key':
+    case 'chapel_key':
+    case 'bell_tower_key':
+    case 'crypt_key':
       return <KeyRound className="w-5 h-5" />;
     case 'screwdriver':
       return <Wrench className="w-5 h-5" />;
@@ -57,6 +73,17 @@ function renderItemIcon(id: InventoryItemId) {
     case 'candle_balcony':
     case 'candle_basement':
       return <Flame className="w-5 h-5" />;
+    case 'music_crank':
+      return <Music className="w-5 h-5" />;
+    case 'bell_rope':
+    case 'bell_clapper':
+      return <Bell className="w-5 h-5" />;
+    case 'rune_1':
+    case 'rune_2':
+    case 'rune_3':
+      return <Sparkles className="w-5 h-5" />;
+    case 'sanctum_medallion':
+      return <Shield className="w-5 h-5" />;
   }
 }
 
@@ -64,8 +91,11 @@ export const GameUI: React.FC<GameUIProps> = ({
   hud,
   onStartNewGame,
   onSkipCutscene,
+  onSkipEndingCutscene,
   onContinueGame,
   onRetryRoom,
+  onWatchAdRevive,
+  onReturnToMenu,
   onAdvanceDialogue,
   onJoystickMove,
   onJump,
@@ -76,6 +106,10 @@ export const GameUI: React.FC<GameUIProps> = ({
   onSubmitSafeCode,
   onUnscrewFuseBox,
   onInsertFuse,
+  onAttachBellClapper,
+  onAttachBellRope,
+  onRingChapelBell,
+  onPlaceBloodRune,
   onCloseModal,
 }) => {
   const [selectedItemDesc, setSelectedItemDesc] = useState<string | null>(null);
@@ -109,8 +143,19 @@ export const GameUI: React.FC<GameUIProps> = ({
         />
       )}
 
+      {/* 20-SECOND COMIC ENDING CUTSCENE */}
+      {hud.phase === GamePhase.ENDING_CUTSCENE && (
+        <EndingCutsceneOverlay
+          elapsed={hud.endingCutsceneElapsed}
+          fadingOut={hud.endingCutsceneFadingOut}
+          onSkip={onSkipEndingCutscene}
+        />
+      )}
+
       {/* TOP BAR HUD */}
-      {hud.phase !== GamePhase.MENU && hud.phase !== GamePhase.CUTSCENE && (
+      {hud.phase !== GamePhase.MENU &&
+        hud.phase !== GamePhase.CUTSCENE &&
+        hud.phase !== GamePhase.ENDING_CUTSCENE && (
         <header className="pointer-events-auto flex items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-gradient-to-b from-black/85 via-black/55 to-transparent">
           {/* Zone 1: Floor & Room Title */}
           <div className="flex items-center gap-2 min-w-0">
@@ -125,8 +170,24 @@ export const GameUI: React.FC<GameUIProps> = ({
             </h1>
           </div>
 
-          {/* Zone 2: Threat & Heartbeat BPM */}
+          {/* Zone 2: Health, Threat & Heartbeat BPM */}
           <div className={`flex items-center gap-2.5 text-xs sm:text-sm font-medium ${threatColor}`}>
+            <span
+              className={`flex items-center gap-1 tabular-nums whitespace-nowrap ${
+                hud.playerHealth <= 35
+                  ? 'text-red-400 font-bold'
+                  : hud.playerHealth <= 60
+                  ? 'text-amber-300'
+                  : 'text-emerald-300'
+              }`}
+              title="سلامتی"
+            >
+              <Heart className="w-4 h-4 fill-current" />
+              <span>{hud.playerHealth}</span>
+            </span>
+            <span className="text-zinc-600" aria-hidden="true">
+              ·
+            </span>
             <span className="flex items-center gap-1.5 whitespace-nowrap">
               {hud.threat === 'hidden' ? (
                 <EyeOff className="w-4 h-4" />
@@ -198,11 +259,14 @@ export const GameUI: React.FC<GameUIProps> = ({
       )}
 
       {/* TOAST NOTIFICATION */}
-      {hud.toastMessage && hud.phase === GamePhase.PLAYING && (
-        <div className="mx-auto mt-2 px-4 py-2 rounded-lg bg-zinc-950/92 border border-amber-800/50 text-amber-100 text-xs sm:text-sm shadow-lg">
-          {hud.toastMessage}
-        </div>
-      )}
+      {hud.toastMessage &&
+        (hud.phase === GamePhase.PLAYING ||
+          hud.phase === GamePhase.MENU ||
+          hud.phase === GamePhase.GAME_OVER) && (
+          <div className="fixed top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg bg-zinc-950/95 border border-amber-700/70 text-amber-100 text-xs sm:text-sm shadow-xl whitespace-nowrap">
+            {hud.toastMessage}
+          </div>
+        )}
 
       {/* CENTER OVERLAYS */}
       <div className="flex-1 flex items-center justify-center p-4">
@@ -210,13 +274,13 @@ export const GameUI: React.FC<GameUIProps> = ({
         {hud.phase === GamePhase.MENU && (
           <div className="pointer-events-auto max-w-lg w-full bg-[#090a0f]/94 border border-zinc-800/90 rounded-xl p-7 sm:p-9 shadow-2xl text-center">
             <p className="text-xs text-zinc-400 mb-2">
-              ماجراجویی مترویدوانیا · ۱۷ اتاق در ۳ طبقه
+              ماجراجویی مترویدوانیا · ۳۴ اتاق در ۴ طبقه و دخمه‌ها
             </p>
             <h1 className="text-3xl sm:text-4xl font-extrabold text-zinc-100 tracking-tight mb-3 horror-flicker">
               سایه‌های خاموش
             </h1>
             <p className="text-sm sm:text-base text-zinc-300 leading-relaxed mb-6">
-              در عمارتی عظیم و نفرین‌شده با اتاق‌های به‌هم‌پیوسته بیدار شده‌ای. طبقات همکف، اول و زیرزمین را جستجو کن، معماهای چندمرحله‌ای را حل کن، در کمدها و زیر تخت‌ها پنهان شو و پیش از آنکه سایه‌ها تو را بیابند، طلسم سه شمع را بشکن.
+              در عمارتی عظیم و نفرین‌شده بیدار شده‌ای. بال شرقی، بال غربی، گورستان، نمازخانه و دخمه‌های زیرزمینی را جستجو کن، معماهای چندمرحله‌ای را حل کن، از شبح‌های سرگردان بگریز یا پنهان شو و با گردآوری نشان قدس و سه شمع آیین، طلسم عمارت را بشکن.
             </p>
 
             {/* Mobile Icon Controls Guide */}
@@ -239,11 +303,30 @@ export const GameUI: React.FC<GameUIProps> = ({
               <div className="text-sm text-red-400 py-3">
                 خطا در بارگذاری تصویر شخصیت بازی. لطفاً صفحه را تازه کنید.
               </div>
+            ) : !hud.spriteReady || !hud.assetsReady ? (
+              <div className="space-y-3 py-2">
+                <div className="flex items-center justify-between text-xs text-zinc-400 tabular-nums">
+                  <span>در حال بارگذاری محیط‌های عمارت...</span>
+                  <span>
+                    {hud.assetsLoaded} / {hud.assetsTotal}
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-zinc-900 rounded-full overflow-hidden border border-zinc-800">
+                  <div
+                    style={{
+                      width: `${Math.round(
+                        (hud.assetsLoaded / Math.max(1, hud.assetsTotal)) * 100
+                      )}%`,
+                    }}
+                    className="h-full bg-red-800 transition-[width] duration-200"
+                  />
+                </div>
+              </div>
             ) : (
               <div className="space-y-3">
                 <button
                   type="button"
-                  disabled={!hud.spriteReady}
+                  disabled={!hud.spriteReady || !hud.assetsReady}
                   onClick={onStartNewGame}
                   className="w-full min-h-[48px] px-6 py-3 rounded-lg bg-red-900 hover:bg-red-800 disabled:opacity-50 text-zinc-50 font-bold text-base transition-colors cursor-pointer"
                 >
@@ -252,7 +335,7 @@ export const GameUI: React.FC<GameUIProps> = ({
                 {hud.hasSavedGame && (
                   <button
                     type="button"
-                    disabled={!hud.spriteReady}
+                    disabled={!hud.spriteReady || !hud.assetsReady}
                     onClick={onContinueGame}
                     className="w-full min-h-[46px] px-6 py-2.5 rounded-lg border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 text-zinc-200 font-bold text-sm transition-colors cursor-pointer"
                   >
@@ -310,54 +393,88 @@ export const GameUI: React.FC<GameUIProps> = ({
           />
         )}
 
-        {/* PAUSED: MANSION 3-FLOOR METROIDVANIA MAP MODAL */}
-        {hud.phase === GamePhase.PAUSED && hud.pausedModal === 'map' && (
-          <MansionMapModal
-            nodes={hud.visitedRooms}
-            notesRead={hud.notesRead}
-            altarsLit={hud.puzzleState.altarsLit}
-            powerRestored={hud.puzzleState.powerRestored}
+        {/* PAUSED: WEST WING PUZZLE 1 - CHAPEL BELL MODAL */}
+        {hud.phase === GamePhase.PAUSED && hud.pausedModal === 'bell' && (
+          <BellPuzzleModal
+            hasClapper={hud.inventory.some((i) => i.id === 'bell_clapper')}
+            hasRope={hud.inventory.some((i) => i.id === 'bell_rope')}
+            clapperAttached={hud.puzzleState.bellHasClapper}
+            ropeAttached={hud.puzzleState.bellHasRope}
+            bellRung={hud.puzzleState.bellRung}
+            onAttachClapper={onAttachBellClapper}
+            onAttachRope={onAttachBellRope}
+            onRingBell={onRingChapelBell}
             onClose={onCloseModal}
           />
         )}
 
-        {/* GAME OVER OVERLAY */}
+        {/* PAUSED: WEST WING PUZZLE 2 - BLOOD RUNES DOOR MODAL */}
+        {hud.phase === GamePhase.PAUSED && hud.pausedModal === 'runes' && (
+          <BloodRunesModal
+            hasRune1={hud.inventory.some((i) => i.id === 'rune_1')}
+            hasRune2={hud.inventory.some((i) => i.id === 'rune_2')}
+            hasRune3={hud.inventory.some((i) => i.id === 'rune_3')}
+            runesPlaced={hud.puzzleState.runesPlaced}
+            onPlaceRune={onPlaceBloodRune}
+            onClose={onCloseModal}
+          />
+        )}
+
+        {/* PAUSED: MANSION 4-FLOOR METROIDVANIA MAP MODAL */}
+        {hud.phase === GamePhase.PAUSED && hud.pausedModal === 'map' && (
+          <MansionMapModal
+            nodes={hud.visitedRooms}
+            notesRead={hud.notesRead}
+            totalNotes={hud.totalNotes}
+            altarsLit={hud.puzzleState.altarsLit}
+            powerRestored={hud.puzzleState.powerRestored}
+            bellRung={hud.puzzleState.bellRung}
+            catacombDoorUnlocked={hud.puzzleState.catacombDoorUnlocked}
+            onClose={onCloseModal}
+          />
+        )}
+
+        {/* GAME OVER OVERLAY WITH AD-HOOK REVIVAL */}
         {hud.phase === GamePhase.GAME_OVER && (
-          <div className="pointer-events-auto max-w-md w-full bg-[#0a0406]/95 border border-red-900/70 rounded-xl p-7 text-center shadow-2xl">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-red-400 mb-3">
-              تاریکی تو را بلعید
-            </h2>
-            <p className="text-sm sm:text-base text-zinc-300 leading-relaxed mb-6">
-              {hud.deathReason || 'سایه‌ها تو را در راهرو پیدا کردند.'}
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              <button
-                type="button"
-                onClick={onRetryRoom}
-                className="flex-1 min-h-[46px] px-5 py-2.5 rounded-lg bg-red-800 hover:bg-red-700 text-white font-bold text-sm transition-colors cursor-pointer"
-              >
-                تلاش مجدد در همین اتاق
-              </button>
-              <button
-                type="button"
-                onClick={onStartNewGame}
-                className="min-h-[46px] px-5 py-2.5 rounded-lg border border-zinc-700 hover:bg-zinc-900 text-zinc-200 font-medium text-sm transition-colors cursor-pointer"
-              >
-                شروع بازی جدید
-              </button>
+          <div className="pointer-events-auto fixed inset-0 z-30 bg-[#2b0408]/90 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="max-w-md w-full bg-[#160407]/95 border-2 border-red-800/80 rounded-xl p-7 text-center shadow-2xl">
+              <h2 className="text-2xl sm:text-3xl font-extrabold text-red-300 mb-3">
+                تو مردی... اما هنوز امیدی هست.
+              </h2>
+              <p className="text-sm sm:text-base text-red-100/85 leading-relaxed mb-6">
+                {hud.deathReason || 'سایه‌ها تو را در تاریکی از پا درآوردند.'}
+              </p>
+              <div className="flex flex-col gap-3">
+                <button
+                  type="button"
+                  disabled={hud.isRevivingAd}
+                  onClick={onWatchAdRevive}
+                  className="w-full min-h-[48px] px-5 py-3 rounded-lg bg-amber-700 hover:bg-amber-600 disabled:opacity-60 text-white font-bold text-sm transition-colors cursor-pointer shadow-lg"
+                >
+                  {hud.isRevivingAd ? 'در حال بارگذاری تبلیغ...' : 'تماشای تبلیغ و ادامه'}
+                </button>
+                <button
+                  type="button"
+                  disabled={hud.isRevivingAd}
+                  onClick={onReturnToMenu}
+                  className="w-full min-h-[46px] px-5 py-2.5 rounded-lg border border-red-700/70 bg-red-950/60 hover:bg-red-900/70 disabled:opacity-50 text-red-100 font-bold text-sm transition-colors cursor-pointer"
+                >
+                  شروع دوباره
+                </button>
+              </div>
             </div>
           </div>
         )}
 
-        {/* VICTORY OVERLAY */}
+        {/* VICTORY / FINAL END SCREEN */}
         {hud.phase === GamePhase.VICTORY && (
           <div className="pointer-events-auto max-w-lg w-full bg-[#090b10]/95 border border-amber-800/50 rounded-xl p-7 sm:p-8 text-center shadow-2xl">
-            <p className="text-xs text-amber-400 mb-2">شکستن طلسم سه شمع</p>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-zinc-100 mb-3">
-              از عمارت سایه‌های خاموش گریختی
+            <p className="text-xs text-amber-400 mb-2">سرانجام طلسم عمارت شکسته شد</p>
+            <h2 className="text-3xl sm:text-4xl font-extrabold text-zinc-100 mb-3">
+              بازی تمام شد
             </h2>
             <p className="text-sm sm:text-base text-zinc-300 leading-relaxed mb-6">
-              با روشن شدن هر سه شمع بر محراب‌های تالار آیین، زنجیرهای عمارت گسسته شد و دروازه خروجی به سوی سپیده‌دم جنگل باز شد.
+              با روشن شدن هر سه شمع بر محراب‌های تالار آیین و درخشش نشان قدس دخمه، از عمارت سایه‌های خاموش گریختی.
             </p>
 
             <div className="flex items-center justify-center gap-4 text-xs sm:text-sm text-zinc-300 mb-6 py-3 border-y border-zinc-800 tabular-nums">
@@ -377,7 +494,7 @@ export const GameUI: React.FC<GameUIProps> = ({
               onClick={onStartNewGame}
               className="w-full min-h-[46px] px-6 py-3 rounded-lg bg-zinc-100 hover:bg-white text-zinc-950 font-bold text-sm transition-colors cursor-pointer"
             >
-              بازی دوباره
+              شروع دوباره
             </button>
           </div>
         )}
@@ -762,33 +879,247 @@ const FuseBoxModal: React.FC<FuseBoxModalProps> = ({
   );
 };
 
+interface BellPuzzleModalProps {
+  hasClapper: boolean;
+  hasRope: boolean;
+  clapperAttached: boolean;
+  ropeAttached: boolean;
+  bellRung: boolean;
+  onAttachClapper: () => boolean;
+  onAttachRope: () => boolean;
+  onRingBell: () => boolean;
+  onClose: () => void;
+}
+
+const BellPuzzleModal: React.FC<BellPuzzleModalProps> = ({
+  hasClapper,
+  hasRope,
+  clapperAttached,
+  ropeAttached,
+  bellRung,
+  onAttachClapper,
+  onAttachRope,
+  onRingBell,
+  onClose,
+}) => {
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  return (
+    <div className="pointer-events-auto max-w-md w-full bg-[#0a0b10]/96 border border-amber-800/60 rounded-xl p-6 shadow-2xl">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-lg font-bold text-zinc-100">ناقوس بزرگ نمازخانه</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[36px] px-3 rounded-lg border border-zinc-700 text-xs text-zinc-300 hover:text-white cursor-pointer"
+        >
+          بستن
+        </button>
+      </div>
+      <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed mb-5">
+        برای گشودن ورودی مخفی دخمه‌های زیرزمینی، زبانه فلزی و طناب ناقوس را نصب کن و سپس آن را به صدا درآور.
+      </p>
+
+      <div className="space-y-3 mb-4">
+        <button
+          type="button"
+          disabled={clapperAttached}
+          onClick={() => {
+            const ok = onAttachClapper();
+            setFeedback(
+              ok
+                ? 'زبانه فلزی در جای خود نصب شد!'
+                : 'به «زبانه ناقوس» نیاز داری (در سرداب غربی بگرد).'
+            );
+          }}
+          className={`w-full min-h-[46px] px-4 py-2.5 rounded-lg border text-sm font-bold flex items-center justify-between transition-colors cursor-pointer ${
+            clapperAttached
+              ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+              : hasClapper
+              ? 'bg-zinc-900 border-amber-600/70 text-zinc-100 hover:bg-zinc-800'
+              : 'bg-zinc-950 border-zinc-800 text-zinc-500'
+          }`}
+        >
+          <span>۱. نصب زبانه فلزی ناقوس</span>
+          <span className="text-xs">{clapperAttached ? 'نصب شد' : hasClapper ? 'آماده' : 'نداری'}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={ropeAttached}
+          onClick={() => {
+            const ok = onAttachRope();
+            setFeedback(
+              ok
+                ? 'طناب ضخیم به چرخ ناقوس بسته شد!'
+                : 'به «طناب ناقوس» نیاز داری (در بالای برج ناقوس بگرد).'
+            );
+          }}
+          className={`w-full min-h-[46px] px-4 py-2.5 rounded-lg border text-sm font-bold flex items-center justify-between transition-colors cursor-pointer ${
+            ropeAttached
+              ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+              : hasRope
+              ? 'bg-zinc-900 border-amber-600/70 text-zinc-100 hover:bg-zinc-800'
+              : 'bg-zinc-950 border-zinc-800 text-zinc-500'
+          }`}
+        >
+          <span>۲. بستن طناب ناقوس</span>
+          <span className="text-xs">{ropeAttached ? 'بسته شد' : hasRope ? 'آماده' : 'نداری'}</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!clapperAttached || !ropeAttached || bellRung}
+          onClick={() => {
+            const ok = onRingBell();
+            if (!ok) {
+              setFeedback('ابتدا هر دو قطعه ناقوس را کامل کن.');
+            }
+          }}
+          className={`w-full min-h-[48px] px-4 py-2.5 rounded-lg border text-sm font-bold flex items-center justify-between transition-colors cursor-pointer ${
+            bellRung
+              ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+              : clapperAttached && ropeAttached
+              ? 'bg-amber-800 hover:bg-amber-700 border-amber-500 text-white'
+              : 'bg-zinc-950 border-zinc-800 text-zinc-500'
+          }`}
+        >
+          <span>۳. به صدا درآوردن ناقوس</span>
+          <span className="text-xs">{bellRung ? 'به‌صدا درآمد' : 'آماده'}</span>
+        </button>
+      </div>
+
+      {feedback && <p className="text-xs text-amber-300 text-center">{feedback}</p>}
+    </div>
+  );
+};
+
+interface BloodRunesModalProps {
+  hasRune1: boolean;
+  hasRune2: boolean;
+  hasRune3: boolean;
+  runesPlaced: [boolean, boolean, boolean];
+  onPlaceRune: (slotIndex: 0 | 1 | 2) => boolean;
+  onClose: () => void;
+}
+
+const BloodRunesModal: React.FC<BloodRunesModalProps> = ({
+  hasRune1,
+  hasRune2,
+  hasRune3,
+  runesPlaced,
+  onPlaceRune,
+  onClose,
+}) => {
+  const [feedback, setFeedback] = useState<string | null>(null);
+
+  const slots: { idx: 0 | 1 | 2; title: string; hint: string; has: boolean }[] = [
+    {
+      idx: 0,
+      title: 'نخستین جایگاه: رون خونین اول (خاک)',
+      hint: 'در مسیر گورستان پنهان شده است.',
+      has: hasRune1,
+    },
+    {
+      idx: 1,
+      title: 'دومین جایگاه: رون خونین دوم (باد)',
+      hint: 'در قله برج ناقوس پنهان شده است.',
+      has: hasRune2,
+    },
+    {
+      idx: 2,
+      title: 'سومین جایگاه: رون خونین سوم (صدا)',
+      hint: 'با به صدا درآوردن ناقوس نمازخانه به دست می‌آید.',
+      has: hasRune3,
+    },
+  ];
+
+  return (
+    <div className="pointer-events-auto max-w-md w-full bg-[#0e0709]/96 border border-red-900/70 rounded-xl p-6 shadow-2xl">
+      <div className="flex items-center justify-between mb-3">
+        <h2 className="text-lg font-bold text-red-200">دروازه سه رون خونین</h2>
+        <button
+          type="button"
+          onClick={onClose}
+          className="min-h-[36px] px-3 rounded-lg border border-zinc-700 text-xs text-zinc-300 hover:text-white cursor-pointer"
+        >
+          بستن
+        </button>
+      </div>
+      <p className="text-xs sm:text-sm text-zinc-400 leading-relaxed mb-5">
+        سه سنگ رون خونین را در حفره‌های سنگی دروازه قرار بده تا راه ورود به «محراب طلسم خونین» باز شود.
+      </p>
+
+      <div className="space-y-3 mb-4">
+        {slots.map((slot) => {
+          const placed = runesPlaced[slot.idx];
+          return (
+            <button
+              key={slot.idx}
+              type="button"
+              disabled={placed}
+              onClick={() => {
+                const ok = onPlaceRune(slot.idx);
+                if (!ok) {
+                  setFeedback(`این رون را هنوز پیدا نکرده‌ای: ${slot.hint}`);
+                } else {
+                  setFeedback('سنگ رون در دروازه درخشید!');
+                }
+              }}
+              className={`w-full min-h-[48px] px-4 py-2.5 rounded-lg border text-sm font-bold flex items-center justify-between transition-colors cursor-pointer ${
+                placed
+                  ? 'bg-red-950/60 border-red-700/70 text-red-200'
+                  : slot.has
+                  ? 'bg-zinc-900 border-amber-600/70 text-zinc-100 hover:bg-zinc-800'
+                  : 'bg-zinc-950 border-zinc-800 text-zinc-500'
+              }`}
+            >
+              <span>{slot.title}</span>
+              <span className="text-xs">{placed ? 'جای‌گذاری شد' : slot.has ? 'آماده' : 'نداری'}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {feedback && <p className="text-xs text-amber-300 text-center">{feedback}</p>}
+    </div>
+  );
+};
+
 interface MansionMapModalProps {
   nodes: RoomMapNode[];
   notesRead: number;
+  totalNotes: number;
   altarsLit: [boolean, boolean, boolean];
   powerRestored: boolean;
+  bellRung: boolean;
+  catacombDoorUnlocked: boolean;
   onClose: () => void;
 }
 
 const MansionMapModal: React.FC<MansionMapModalProps> = ({
   nodes,
   notesRead,
+  totalNotes,
   altarsLit,
   powerRestored,
+  bellRung,
+  catacombDoorUnlocked,
   onClose,
 }) => {
-  const floors: { id: 1 | 0 | -1; title: string }[] = [
-    { id: 1, title: 'طبقه اول' },
-    { id: 0, title: 'طبقه همکف' },
-    { id: -1, title: 'زیرزمین' },
+  const floors: { id: 1 | 0 | -1 | -2; title: string }[] = [
+    { id: 1, title: 'طبقه اول و برج ناقوس' },
+    { id: 0, title: 'طبقه همکف (بال شرقی و غربی)' },
+    { id: -1, title: 'زیرزمین و سرداب' },
+    { id: -2, title: 'دخمه‌های زیرزمینی' },
   ];
 
   const litCount = altarsLit.filter(Boolean).length;
 
   return (
-    <div className="pointer-events-auto max-w-2xl w-full bg-[#08090e]/96 border border-zinc-700 rounded-xl p-6 shadow-2xl">
+    <div className="pointer-events-auto max-w-3xl w-full max-h-[82vh] overflow-y-auto bg-[#08090e]/96 border border-zinc-700 rounded-xl p-6 shadow-2xl">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-lg font-bold text-zinc-100">نقشه عمارت</h2>
+        <h2 className="text-lg font-bold text-zinc-100">نقشه کامل عمارت و دخمه‌ها</h2>
         <button
           type="button"
           onClick={onClose}
@@ -799,11 +1130,19 @@ const MansionMapModal: React.FC<MansionMapModalProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400 mb-4 pb-3 border-b border-zinc-800">
-        <span>اتاق‌های کشف‌شده: {nodes.filter((n) => n.visited).length} / {nodes.length}</span>
+        <span>
+          اتاق‌های کشف‌شده: {nodes.filter((n) => n.visited).length} / {nodes.length}
+        </span>
         <span aria-hidden="true">·</span>
-        <span>یادداشت‌ها: {notesRead} / ۱۵</span>
+        <span>
+          یادداشت‌ها: {notesRead} / {totalNotes}
+        </span>
         <span aria-hidden="true">·</span>
         <span>برق زیرزمین: {powerRestored ? 'وصل' : 'قطع'}</span>
+        <span aria-hidden="true">·</span>
+        <span>ناقوس: {bellRung ? 'نواخته شد' : 'خاموش'}</span>
+        <span aria-hidden="true">·</span>
+        <span>دروازه رون‌ها: {catacombDoorUnlocked ? 'باز' : 'قفل'}</span>
         <span aria-hidden="true">·</span>
         <span>شمع‌های محراب: {litCount} / ۳</span>
       </div>

@@ -1,17 +1,40 @@
+const BGM_TRACKS = [
+  '/assets/aistudio/bm1_ea740a7c.mp3',
+  '/assets/aistudio/bm2_5824bf7f.mp3',
+  '/assets/aistudio/bm3_6d4746a8.mp3',
+  '/assets/aistudio/bm4_e536d08d.mp3',
+  '/assets/aistudio/bm5_203a3519.mp3',
+  '/assets/aistudio/bm6_460ab381.mp3',
+  '/assets/aistudio/bm7_d21e4d6d.mp3',
+] as const;
+
+const BGM_VOLUME = 0.4;
+
 export class SoundManager {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private droneGain: GainNode | null = null;
-  private droneOsc: OscillatorNode | null = null;
-  private droneSubOsc: OscillatorNode | null = null;
-  private noiseSource: AudioBufferSourceNode | null = null;
   private muted = false;
   private initialized = false;
+
+  private readonly bgmTracks: readonly string[] = BGM_TRACKS;
+  private currentTrackIndex = 0;
+  private bgmAudio: HTMLAudioElement | null = null;
+  private bgmStarted = false;
+  private bgmBlockedByAutoplay = false;
+  private bgmPausedForEnding = false;
 
   private lastHeartbeatMs = 0;
   private heartbeatBpm = 60;
   private nextCreakTime = 8;
   private lastFootstepTime = 0;
+  private endingTrackGain: GainNode | null = null;
+  private endingTrackOscs: OscillatorNode[] = [];
+
+  private readonly handleTrackEnded = (): void => {
+    if (this.bgmPausedForEnding) return;
+    this.currentTrackIndex = (this.currentTrackIndex + 1) % this.bgmTracks.length;
+    this.playNextTrack();
+  };
 
   public init(playIntroWail = false): void {
     if (!this.initialized) {
@@ -25,7 +48,6 @@ export class SoundManager {
       this.masterGain.gain.value = this.muted ? 0 : 0.75;
       this.masterGain.connect(this.ctx.destination);
 
-      this.startAmbientHorrorDrone();
       this.initialized = true;
     }
 
@@ -33,13 +55,112 @@ export class SoundManager {
       void this.ctx.resume();
     }
 
+    if (this.bgmBlockedByAutoplay && !this.bgmPausedForEnding) {
+      this.startBgmPlaylist();
+    }
+
     if (playIntroWail) {
       this.playScaryCrying();
     }
   }
 
+  private ensureBgmAudio(): HTMLAudioElement {
+    if (!this.bgmAudio) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.volume = BGM_VOLUME;
+      audio.muted = this.muted;
+      audio.addEventListener('ended', this.handleTrackEnded);
+      this.bgmAudio = audio;
+    }
+    return this.bgmAudio;
+  }
+
+  public startBgmPlaylist(): void {
+    const audio = this.ensureBgmAudio();
+    this.bgmPausedForEnding = false;
+    audio.volume = BGM_VOLUME;
+    audio.muted = this.muted;
+
+    if (this.bgmStarted && !this.bgmBlockedByAutoplay) {
+      if (audio.paused && !this.muted) {
+        const resumePromise = audio.play();
+        if (resumePromise !== undefined) {
+          void resumePromise.catch(() => {
+            this.bgmBlockedByAutoplay = true;
+          });
+        }
+      }
+      return;
+    }
+
+    if (!audio.src) {
+      this.playNextTrack();
+      return;
+    }
+
+    const playPromise = audio.play();
+    this.bgmStarted = true;
+    if (playPromise !== undefined) {
+      void playPromise
+        .then(() => {
+          this.bgmBlockedByAutoplay = false;
+        })
+        .catch(() => {
+          this.bgmBlockedByAutoplay = true;
+        });
+    } else {
+      this.bgmBlockedByAutoplay = false;
+    }
+  }
+
+  public playNextTrack(): void {
+    if (this.bgmTracks.length === 0) return;
+    const audio = this.ensureBgmAudio();
+    audio.src = this.bgmTracks[this.currentTrackIndex];
+    audio.volume = BGM_VOLUME;
+    audio.muted = this.muted;
+    this.bgmStarted = true;
+
+    const playPromise = audio.play();
+    if (playPromise !== undefined) {
+      void playPromise
+        .then(() => {
+          this.bgmBlockedByAutoplay = false;
+        })
+        .catch(() => {
+          this.bgmBlockedByAutoplay = true;
+        });
+    } else {
+      this.bgmBlockedByAutoplay = false;
+    }
+  }
+
+  public pauseBgm(): void {
+    if (this.bgmAudio && !this.bgmAudio.paused) {
+      this.bgmAudio.pause();
+    }
+  }
+
   public setMuted(muted: boolean): void {
     this.muted = muted;
+
+    if (this.bgmAudio) {
+      this.bgmAudio.muted = muted;
+      if (!muted && this.bgmStarted && this.bgmAudio.paused && !this.bgmPausedForEnding) {
+        const playPromise = this.bgmAudio.play();
+        if (playPromise !== undefined) {
+          void playPromise
+            .then(() => {
+              this.bgmBlockedByAutoplay = false;
+            })
+            .catch(() => {
+              this.bgmBlockedByAutoplay = true;
+            });
+        }
+      }
+    }
+
     if (!this.ctx || !this.masterGain) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.cancelScheduledValues(now);
@@ -53,74 +174,6 @@ export class SoundManager {
 
   public isMuted(): boolean {
     return this.muted;
-  }
-
-  // C. Ambient Horror Music: Continuous 50Hz low-frequency drone with slow LFO
-  private startAmbientHorrorDrone(): void {
-    if (!this.ctx || !this.masterGain) return;
-
-    this.droneGain = this.ctx.createGain();
-    this.droneGain.gain.value = 0.16;
-
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = 135;
-    filter.Q.value = 3.2;
-
-    // Slow LFO modulating filter cutoff and drone eerie swell
-    const lfo = this.ctx.createOscillator();
-    const lfoFilterGain = this.ctx.createGain();
-    lfo.type = 'sine';
-    lfo.frequency.value = 0.15;
-    lfoFilterGain.gain.value = 60;
-    lfo.connect(lfoFilterGain);
-    lfoFilterGain.connect(filter.frequency);
-    lfo.start();
-
-    this.droneOsc = this.ctx.createOscillator();
-    this.droneOsc.type = 'sawtooth';
-    this.droneOsc.frequency.value = 50;
-
-    this.droneSubOsc = this.ctx.createOscillator();
-    this.droneSubOsc.type = 'sine';
-    this.droneSubOsc.frequency.value = 51.4;
-
-    this.droneOsc.connect(filter);
-    this.droneSubOsc.connect(filter);
-    filter.connect(this.droneGain);
-    this.droneGain.connect(this.masterGain);
-
-    this.droneOsc.start();
-    this.droneSubOsc.start();
-
-    // Soft cold air / mansion wind layer
-    const bufferSize = this.ctx.sampleRate * 3;
-    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    let lastOut = 0;
-    for (let i = 0; i < bufferSize; i++) {
-      const white = Math.random() * 2 - 1;
-      data[i] = (lastOut + 0.03 * white) / 1.03;
-      lastOut = data[i];
-      data[i] *= 2.4;
-    }
-
-    this.noiseSource = this.ctx.createBufferSource();
-    this.noiseSource.buffer = noiseBuffer;
-    this.noiseSource.loop = true;
-
-    const windFilter = this.ctx.createBiquadFilter();
-    windFilter.type = 'bandpass';
-    windFilter.frequency.value = 240;
-    windFilter.Q.value = 1.5;
-
-    const windGain = this.ctx.createGain();
-    windGain.gain.value = 0.065;
-
-    this.noiseSource.connect(windFilter);
-    windFilter.connect(windGain);
-    windGain.connect(this.masterGain);
-    this.noiseSource.start();
   }
 
   // A. Scary Crying Sound (On Start): 30-second modulated ghostly sine wail
@@ -486,7 +539,126 @@ export class SoundManager {
     osc2.stop(now + 0.68);
   }
 
+  // D. Melancholic & Eerie Ending Cutscene Ambient Track (20 seconds)
+  public startEndingAmbientTrack(): void {
+    this.bgmPausedForEnding = true;
+    this.pauseBgm();
+    this.init(false);
+    this.stopEndingAmbientTrack();
+    if (!this.ctx || !this.masterGain || this.muted) return;
+
+    const now = this.ctx.currentTime;
+    const trackMaster = this.ctx.createGain();
+    trackMaster.gain.setValueAtTime(0.001, now);
+    trackMaster.gain.linearRampToValueAtTime(0.24, now + 1.8);
+    trackMaster.gain.setValueAtTime(0.24, now + 17.5);
+    trackMaster.gain.linearRampToValueAtTime(0.001, now + 20.5);
+    trackMaster.connect(this.masterGain);
+
+    const lowpass = this.ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.value = 680;
+    lowpass.Q.value = 1.2;
+    lowpass.connect(trackMaster);
+
+    const oscs: OscillatorNode[] = [];
+
+    // Slow, haunting minor chord progression (Am -> Fmaj7 -> Dm -> Esus4/E)
+    const chords: { start: number; dur: number; freqs: number[] }[] = [
+      { start: 0, dur: 5.2, freqs: [110.0, 220.0, 261.63, 329.63] },
+      { start: 5.0, dur: 5.2, freqs: [87.31, 174.61, 220.0, 329.63] },
+      { start: 10.0, dur: 5.2, freqs: [73.42, 174.61, 220.0, 293.66] },
+      { start: 15.0, dur: 5.5, freqs: [82.41, 164.81, 246.94, 311.13] },
+    ];
+
+    for (const chord of chords) {
+      for (const freq of chord.freqs) {
+        const osc = this.ctx.createOscillator();
+        const voiceGain = this.ctx.createGain();
+        osc.type = 'sine';
+        // Subtle detuned chill
+        osc.frequency.setValueAtTime(freq, now + chord.start);
+        osc.frequency.linearRampToValueAtTime(freq * 0.994, now + chord.start + chord.dur);
+
+        voiceGain.gain.setValueAtTime(0.001, now + chord.start);
+        voiceGain.gain.linearRampToValueAtTime(0.16, now + chord.start + 1.2);
+        voiceGain.gain.linearRampToValueAtTime(0.11, now + chord.start + chord.dur - 0.9);
+        voiceGain.gain.exponentialRampToValueAtTime(0.001, now + chord.start + chord.dur);
+
+        osc.connect(voiceGain);
+        voiceGain.connect(lowpass);
+        osc.start(now + chord.start);
+        osc.stop(now + chord.start + chord.dur + 0.08);
+        oscs.push(osc);
+      }
+    }
+
+    // Sparse, melancholic high-register chimes (haunted music-box echo)
+    const melodyNotes: { t: number; f: number }[] = [
+      { t: 0.6, f: 659.25 },
+      { t: 2.1, f: 523.25 },
+      { t: 3.6, f: 493.88 },
+      { t: 5.6, f: 440.0 },
+      { t: 7.4, f: 523.25 },
+      { t: 9.0, f: 493.88 },
+      { t: 10.6, f: 587.33 },
+      { t: 12.2, f: 523.25 },
+      { t: 13.8, f: 440.0 },
+      { t: 15.6, f: 415.3 },
+      { t: 17.5, f: 329.63 },
+    ];
+
+    for (const note of melodyNotes) {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(note.f, now + note.t);
+
+      g.gain.setValueAtTime(0.001, now + note.t);
+      g.gain.linearRampToValueAtTime(0.11, now + note.t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, now + note.t + 1.85);
+
+      osc.connect(g);
+      g.connect(lowpass);
+      osc.start(now + note.t);
+      osc.stop(now + note.t + 1.9);
+      oscs.push(osc);
+    }
+
+    this.endingTrackGain = trackMaster;
+    this.endingTrackOscs = oscs;
+  }
+
+  public stopEndingAmbientTrack(): void {
+    if (this.endingTrackGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.endingTrackGain.gain.cancelScheduledValues(now);
+      this.endingTrackGain.gain.setTargetAtTime(0.0001, now, 0.12);
+    }
+    for (const osc of this.endingTrackOscs) {
+      try {
+        osc.stop();
+        osc.disconnect();
+      } catch {
+        // already stopped
+      }
+    }
+    this.endingTrackOscs = [];
+    this.endingTrackGain = null;
+  }
+
   public destroy(): void {
+    this.stopEndingAmbientTrack();
+    if (this.bgmAudio) {
+      this.bgmAudio.removeEventListener('ended', this.handleTrackEnded);
+      this.bgmAudio.pause();
+      this.bgmAudio.removeAttribute('src');
+      this.bgmAudio.load();
+      this.bgmAudio = null;
+    }
+    this.bgmStarted = false;
+    this.bgmBlockedByAutoplay = false;
+    this.bgmPausedForEnding = false;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

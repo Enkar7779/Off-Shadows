@@ -1,3 +1,5 @@
+import { BackgroundAssetKey } from './assets';
+
 export enum PlayerState {
   IDLE = 0,
   RUN = 1,
@@ -11,15 +13,19 @@ export enum GamePhase {
   PLAYING = 'PLAYING',
   PAUSED = 'PAUSED',
   GAME_OVER = 'GAME_OVER',
+  ENDING_CUTSCENE = 'ENDING_CUTSCENE',
   VICTORY = 'VICTORY',
 }
 
-export type PausedModalKind = 'dialogue' | 'safe' | 'fuse' | 'map' | null;
+export type PausedModalKind = 'dialogue' | 'safe' | 'fuse' | 'bell' | 'runes' | 'map' | null;
 
 export enum EnemyState {
+  IDLE = 'IDLE',
   PATROL = 'PATROL',
   SUSPICIOUS = 'SUSPICIOUS',
   CHASE = 'CHASE',
+  ATTACK = 'ATTACK',
+  DEATH = 'DEATH',
   BLOCKED = 'BLOCKED',
 }
 
@@ -30,7 +36,17 @@ export type InventoryItemId =
   | 'balcony_key'
   | 'candle_dining'
   | 'candle_balcony'
-  | 'candle_basement';
+  | 'candle_basement'
+  | 'chapel_key'
+  | 'music_crank'
+  | 'bell_tower_key'
+  | 'bell_rope'
+  | 'crypt_key'
+  | 'bell_clapper'
+  | 'rune_1'
+  | 'rune_2'
+  | 'rune_3'
+  | 'sanctum_medallion';
 
 export interface InventoryItem {
   id: InventoryItemId;
@@ -47,6 +63,15 @@ export interface Platform {
   width: number;
   height: number;
   material: 'wood' | 'stone' | 'catwalk' | 'bookshelf';
+}
+
+export interface Hazard {
+  id: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  kind: 'water' | 'spikes';
 }
 
 export interface PushCrate {
@@ -82,6 +107,9 @@ export type InteractableKind =
   | 'hide_spot'
   | 'safe'
   | 'fusebox'
+  | 'music_box'
+  | 'chapel_bell'
+  | 'rune_door'
   | 'altar'
   | 'exit_gate'
   | 'chained_door';
@@ -104,7 +132,12 @@ export type VisualPropStyle =
   | 'candle'
   | 'altar'
   | 'gate'
-  | 'chained_door';
+  | 'chained_door'
+  | 'music_box'
+  | 'chapel_bell'
+  | 'rune_pedestal'
+  | 'rune_door'
+  | 'medallion';
 
 export interface Interactable {
   id: string;
@@ -120,6 +153,7 @@ export interface Interactable {
   requiresPower?: boolean;
   requiredItem?: InventoryItemId;
   rewardItems?: InventoryItemId[];
+  triggersGhost?: boolean;
   targetRoomId?: string;
   targetSpawnX?: number;
   targetSpawnY?: number;
@@ -128,11 +162,14 @@ export interface Interactable {
   hideType?: 'wardrobe' | 'bed';
 }
 
+export type FloorNumber = -2 | -1 | 0 | 1;
+
 export interface RoomTheme {
-  floor: -1 | 0 | 1;
+  floor: FloorNumber;
   floorLabel: string;
   title: string;
   subtitle: string;
+  backgroundKey: BackgroundAssetKey;
   wallTop: string;
   wallBottom: string;
   hasWindows: boolean;
@@ -142,6 +179,7 @@ export interface RoomTheme {
 
 export interface EnemyConfig {
   id: string;
+  kind?: 'ghost' | 'shadow';
   x: number;
   y: number;
   patrolMinX: number;
@@ -151,6 +189,7 @@ export interface EnemyConfig {
   visionRange: number;
   isFastChaser?: boolean;
   active?: boolean;
+  spawnDelay?: number;
 }
 
 export interface LevelData {
@@ -160,13 +199,14 @@ export interface LevelData {
   floorY: number;
   theme: RoomTheme;
   platforms: Platform[];
+  hazards?: Hazard[];
   pillars: HidingPillar[];
   crates: PushCrate[];
   interactables: Interactable[];
   enemies: EnemyConfig[];
   decorWindows: number[];
   decorSconces: number[];
-  mapPos: { floor: -1 | 0 | 1; col: number; row: number };
+  mapPos: { floor: FloorNumber; col: number; row: number };
 }
 
 export interface Particle {
@@ -178,7 +218,7 @@ export interface Particle {
   alpha: number;
   life: number;
   maxLife: number;
-  kind: 'dust' | 'fog';
+  kind: 'dust' | 'fog' | 'ghost_wisp';
 }
 
 export interface InputState {
@@ -195,6 +235,18 @@ export interface PuzzleState {
   powerRestored: boolean;
   altarsLit: [boolean, boolean, boolean];
   discoveredCodeDigits: string[];
+  musicBoxWound: boolean;
+  bellHasClapper: boolean;
+  bellHasRope: boolean;
+  bellRung: boolean;
+  runesPlaced: [boolean, boolean, boolean];
+  catacombDoorUnlocked: boolean;
+}
+
+export interface RoomPersistedState {
+  usedInteractables: string[];
+  unlockedDoors: string[];
+  visited: boolean;
 }
 
 export interface SaveData {
@@ -202,12 +254,14 @@ export interface SaveData {
   roomId: string;
   playerX: number;
   playerY: number;
+  playerHealth: number;
   inventory: InventoryItemId[];
   usedInteractables: string[];
   unlockedDoors: string[];
   visitedRooms: string[];
   readNotes: string[];
   puzzleState: PuzzleState;
+  roomStates?: Record<string, RoomPersistedState>;
   elapsedSeconds: number;
   deaths: number;
 }
@@ -215,7 +269,7 @@ export interface SaveData {
 export interface RoomMapNode {
   id: string;
   title: string;
-  floor: -1 | 0 | 1;
+  floor: FloorNumber;
   col: number;
   row: number;
   visited: boolean;
@@ -227,10 +281,14 @@ export interface HudSnapshot {
   pausedModal: PausedModalKind;
   cutsceneElapsed: number;
   cutsceneFadingOut: boolean;
+  endingCutsceneElapsed: number;
+  endingCutsceneFadingOut: boolean;
   roomId: string;
   floorLabel: string;
   roomTitle: string;
   roomSubtitle: string;
+  playerHealth: number;
+  maxHealth: number;
   threat: ThreatLevel;
   heartbeatBpm: number;
   flashlightOn: boolean;
@@ -245,9 +303,15 @@ export interface HudSnapshot {
   deaths: number;
   elapsedSeconds: number;
   notesRead: number;
+  totalNotes: number;
   muted: boolean;
   spriteReady: boolean;
   spriteError: boolean;
+  assetsReady: boolean;
+  assetsLoaded: number;
+  assetsTotal: number;
+  assetsError: boolean;
   toastMessage: string | null;
   deathReason: string;
+  isRevivingAd: boolean;
 }
